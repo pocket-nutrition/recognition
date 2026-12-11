@@ -6,9 +6,9 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from app.config import PUBLIC
 from app.schemas import TERMINAL, Status, TicketOut
 from app.vault import DropTarget
-
 
 
 @dataclass
@@ -29,6 +29,10 @@ class Ticket:
     lease_id: str | None = field(default=None, repr=False)
     lease_expires_at: float = 0.0
     attempts: int = 0
+    # Which worker may take it (`PUBLIC` or `DEMO`). Never shown to the phone.
+    pool: str = PUBLIC
+    # Keyed hash of the account, only for demo jobs of accounts on no list (per-account cap). Never the id.
+    account_tag: str | None = field(default=None, repr=False)
 
     def to_out(self) -> TicketOut:
         return TicketOut(
@@ -78,14 +82,18 @@ class TicketStore:
         # digest of the drop token that started a ticket -> ticket id: one drop token, one dictation.
         self._by_token: dict[str, str] = {}
         self._changed = asyncio.Condition()
+        # Per-process key for `account_tag`: the tag can be compared, not turned back into an account id.
+        self._tag_key = secrets.token_bytes(32)
 
-    def create(self) -> Ticket:
+    def create(self, pool: str = PUBLIC, account_tag: str | None = None) -> Ticket:
         now = time.time()
         ticket = Ticket(
             id=str(uuid.uuid4()),
             created_at=now,
             updated_at=now,
             expires_at=now + self._ttl,
+            pool=pool,
+            account_tag=account_tag,
         )
         self._tickets[ticket.id] = ticket
         return ticket
@@ -133,10 +141,17 @@ class TicketStore:
             except asyncio.TimeoutError:
                 pass
 
-    def queue_load(self) -> tuple[int, int]:
-        """(jobs, bytes) of audio currently held for a worker, claimed jobs included."""
-        held = [t.audio for t in self._tickets.values() if t.audio is not None]
+    def queue_load(self, pool: str = PUBLIC) -> tuple[int, int]:
+        """(jobs, bytes) of audio currently held for a worker of `pool`, claimed jobs included."""
+        held = [t.audio for t in self._tickets.values() if t.audio is not None and t.pool == pool]
         return len(held), sum(len(a) for a in held)
+
+    def account_tag(self, account: str) -> str:
+        return hmac.new(self._tag_key, account.lower().encode(), hashlib.sha256).hexdigest()
+
+    def account_load(self, tag: str) -> int:
+        """Jobs whose upload is still held (waiting or claimed) for this account tag."""
+        return sum(1 for t in self._tickets.values() if t.audio is not None and t.account_tag == tag)
 
     async def enqueue(self, ticket: Ticket, audio: bytes, content_type: str) -> None:
         async with self._changed:
@@ -161,21 +176,28 @@ class TicketStore:
                 ticket.status = Status.queued
             self._changed.notify_all()
 
-    def _next_claimable(self) -> Ticket | None:
+    def _next_claimable(self, pool: str) -> Ticket | None:
         self._reap_leases()
         for ticket in self._tickets.values():
-            if ticket.audio is not None and ticket.status == Status.queued and ticket.lease_id is None:
+            if (
+                ticket.pool == pool
+                and ticket.audio is not None
+                and ticket.status == Status.queued
+                and ticket.lease_id is None
+            ):
                 return ticket
         return None
 
-    async def claim(self, wait_s: float) -> Ticket | None:
-        """Give the oldest waiting job to a worker under a fresh lease, long-polling up to `wait_s`."""
+    async def claim(self, wait_s: float, pool: str = PUBLIC) -> Ticket | None:
+        """Give the oldest waiting job of `pool` to a worker under a fresh lease, long-polling up to `wait_s`."""
         async with self._changed:
             try:
-                await asyncio.wait_for(self._changed.wait_for(lambda: self._next_claimable() is not None), wait_s)
+                await asyncio.wait_for(
+                    self._changed.wait_for(lambda: self._next_claimable(pool) is not None), wait_s
+                )
             except asyncio.TimeoutError:
                 pass
-            ticket = self._next_claimable()
+            ticket = self._next_claimable(pool)
             if ticket is None:
                 return None
             ticket.attempts += 1
@@ -187,28 +209,29 @@ class TicketStore:
         async with self._changed:
             self._reap_leases()
 
-    def _leased(self, lease_id: str) -> Ticket:
+    def _leased(self, lease_id: str, pool: str) -> Ticket:
+        """The live job under this lease. A lease of the other pool is as unknown as a made-up one."""
         for ticket in self._tickets.values():
-            if ticket.lease_id == lease_id:
+            if ticket.lease_id == lease_id and ticket.pool == pool:
                 if ticket.lease_expires_at <= time.time():
                     break
                 return ticket
         raise LeaseLost(lease_id)
 
-    def leased(self, lease_id: str) -> Ticket:
-        return self._leased(lease_id)
+    def leased(self, lease_id: str, pool: str = PUBLIC) -> Ticket:
+        return self._leased(lease_id, pool)
 
-    async def progress(self, lease_id: str, status: Status) -> None:
-        ticket = self._leased(lease_id)
+    async def progress(self, lease_id: str, status: Status, pool: str = PUBLIC) -> None:
+        ticket = self._leased(lease_id, pool)
         await self._set_status(ticket, status, lease_expires_at=time.time() + self._lease_s)
 
-    async def finish(self, lease_id: str) -> None:
+    async def finish(self, lease_id: str, pool: str = PUBLIC) -> None:
         """The worker deposited the sealed result in the vault: the ticket only records that."""
-        ticket = self._leased(lease_id)
+        ticket = self._leased(lease_id, pool)
         await self._set_status(ticket, Status.done, delivery="delivered", audio=None, lease_id=None)
 
-    async def fail(self, lease_id: str, error: str) -> None:
-        ticket = self._leased(lease_id)
+    async def fail(self, lease_id: str, error: str, pool: str = PUBLIC) -> None:
+        ticket = self._leased(lease_id, pool)
         await self._set_status(ticket, Status.failed, error=error, audio=None, lease_id=None)
 
     def sweep(self) -> None:

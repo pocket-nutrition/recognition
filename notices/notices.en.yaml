@@ -1,0 +1,24 @@
+# Messages and server card served by GET /notices in English (the default when no other language fits).
+# Content for the official server (recognition.pocketnutrition.org). The owner may change the wording at
+# any time: edit the text, keep the format. Plain text only; title <= 80 characters, body <= 600; links https.
+# To announce something new, add a notice with a higher id: apps show it again to everyone.
+# Keep notices.fr.yaml in step (same ids), and the deployed copy too.
+
+server:
+  name: Pocket Nutrition
+  operator: The Pocket Nutrition project
+  description: >-
+    Under development. For now, your photos and recordings are not analysed: sample foods, picked at
+    random, are suggested instead. The service will improve very soon.
+  privacy_url: https://pocketnutrition.org/privacy
+
+notices:
+  - id: 1
+    date: 2026-12-11
+    title: Recognition is not open to the public yet
+    body: >-
+      For now, recognition runs on self-hosted servers and is not open to everyone yet. We plan to open it
+      to the community. Until then, unless your account has been invited, this server returns test
+      results: the suggested foods do not come from your photo or your voice. You can host your own
+      server, at home or in the cloud.
+    url: https://pocketnutrition.org/docs/self-hosting/voice-and-photo

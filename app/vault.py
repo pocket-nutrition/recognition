@@ -69,12 +69,13 @@ class VaultVerifier:
         self._settings = settings
         self._transport = transport
 
-    async def verify_drop_token(self, target: DropTarget) -> bool:
-        """Whether the vault knows this token as a live drop token (`GET /v1/me` answers `role: dropper`).
+    async def drop_token_account(self, target: DropTarget) -> str | None:
+        """The account id of a live drop token (`GET /v1/me` answers `role: dropper`), or None if refused.
 
         That call returns the account id and role, never data, and works for a write-only token, so the
         token's power does not change. Any other role is refused: only a token that cannot read may be
-        used to authenticate here. Raises `VaultUnreachable` when the vault cannot answer.
+        used to authenticate here. The id is only compared with the demo list, never kept or logged; a
+        vault that names no account gives "". Raises `VaultUnreachable` when the vault cannot answer.
         """
         headers = {"Authorization": f"Bearer {target.token}"}
         async with httpx.AsyncClient(
@@ -87,8 +88,12 @@ class VaultVerifier:
         if resp.status_code >= 500:
             raise VaultUnreachable(str(resp.status_code))
         if resp.status_code != 200:
-            return False
+            return None
         try:
-            return resp.json().get("role") == "dropper"
+            body = resp.json()
+            if body.get("role") != "dropper":
+                return None
         except (ValueError, AttributeError):
-            return False
+            return None
+        account = body.get("account_id")
+        return account if isinstance(account, str) else ""

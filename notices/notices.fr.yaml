@@ -1,0 +1,25 @@
+# Messages and server card served by GET /notices to French-speaking users (Accept-Language: fr).
+# Content for the official server (recognition.pocketnutrition.org). The owner may change the wording at
+# any time: edit the text, keep the format. Plain text only; title <= 80 characters, body <= 600; links https.
+# To announce something new, add a notice with a higher id: apps show it again to everyone.
+# Keep notices.en.yaml in step (same ids), and the deployed copy too.
+
+server:
+  name: Pocket Nutrition
+  operator: Le projet Pocket Nutrition
+  description: >-
+    Service en cours de développement. Pour l'instant, vos photos et enregistrements ne sont pas
+    analysés : des aliments d'exemple, choisis au hasard, vous sont proposés. Le service sera amélioré
+    très prochainement.
+  privacy_url: https://pocketnutrition.org/privacy
+
+notices:
+  - id: 1
+    date: 2026-12-11
+    title: Reconnaissance pas encore ouverte au public
+    body: >-
+      Pour l'instant, la reconnaissance tourne sur des serveurs auto-hébergés et n'est pas encore ouverte
+      à tous. Nous prévoyons de l'ouvrir à la communauté. D'ici là, sauf si votre compte a été invité, ce
+      serveur renvoie des résultats de test : les aliments proposés ne viennent pas de votre photo ni de
+      votre voix. Vous pouvez héberger votre propre serveur, chez vous ou dans le cloud.
+    url: https://pocketnutrition.org/docs/self-hosting/voice-and-photo

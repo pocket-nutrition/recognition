@@ -36,6 +36,7 @@ def make_app(vault: FakeVault, **overrides):
     settings = Settings(
         api_key=overrides.pop("api_key", None),
         trusted_vaults=overrides.pop("trusted_vaults", "vault.test"),
+        allowed_accounts=overrides.pop("allowed_accounts", "acc-1"),
         worker_key=WORKER_KEY,
         vault_allow_insecure=True,
         **overrides,

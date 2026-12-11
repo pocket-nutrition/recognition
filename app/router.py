@@ -4,7 +4,8 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
-from app.config import Settings
+from app.access import WindowLimiter, not_allowed_response
+from app.config import DEMO, PUBLIC, Settings
 from app.schemas import TERMINAL, Status, TicketCreated, TicketOut
 from app.store import Expired, Ticket, TicketStore, same
 from app.vault import (
@@ -29,6 +30,10 @@ def get_store(request: Request) -> TicketStore:
 
 def get_verifier(request: Request) -> VaultVerifier:
     return request.app.state.verifier
+
+
+def get_access_limiter(request: Request) -> WindowLimiter:
+    return request.app.state.access_limiter
 
 
 def _bearer(authorization: str | None) -> str | None:
@@ -110,9 +115,17 @@ async def create_capture(
     The vault drop target is required: `vault_url`, `vault_token` (a write-only drop token),
     `vault_record_id` and `inbox_public_key`. The worker seals the result to that key and deposits it in
     the vault; this service never sees it. Without a shared key, the drop token is the credential.
+
+    A drop-token capture from an account on the allow-list (`allowed_accounts`) goes to the real worker,
+    one from the demo list to the demo pool: only the demo worker can claim it, within the demo queue
+    bounds. Any other account never reaches the real worker: with `default_pool=closed` it gets 403
+    `{"code": "account_not_allowed"}` and nothing is queued; with `default_pool=demo` it joins the demo pool,
+    at most `demo_max_queued_per_account` held jobs at once. The answer is the same as for any other capture.
     """
     drop = await _parse_drop(settings, vault_url, vault_token, vault_record_id, inbox_public_key)
     token: str | None = drop.token
+    pool = PUBLIC
+    account_tag: str | None = None
     if not _is_api_key(settings, _bearer(authorization)):
         # No shared key: the dictation is authenticated by its drop token, which the vault vouches for.
         if (urlsplit(drop.url).hostname or "").lower() not in settings.trusted_vault_hosts:
@@ -128,13 +141,20 @@ async def create_capture(
                 raise HTTPException(status_code=409, detail="drop token already used")
             return _created(earlier)
         try:
-            alive = await verifier.verify_drop_token(drop)
+            account = await verifier.drop_token_account(drop)
         except VaultUnreachable:
             raise HTTPException(
                 status_code=503, detail="vault unreachable, retry later", headers={"Retry-After": "10"}
             )
-        if not alive:
+        if account is None:
             raise HTTPException(status_code=401, detail="invalid or missing credentials")
+        joined = settings.account_pool(account)
+        if joined is None:
+            return not_allowed_response()
+        pool = joined
+        if pool == DEMO and not settings.is_listed(account):
+            # On no list: the public demo. A keyed hash (never the id) bounds what one account can queue.
+            account_tag = store.account_tag(account)
     else:
         token = None  # shared-key callers are not bound to a drop token
 
@@ -143,10 +163,12 @@ async def create_capture(
     data = await audio.read(settings.max_audio_bytes + 1)
     if len(data) > settings.max_audio_bytes:
         raise HTTPException(status_code=413, detail="audio too large")
-    queued, queued_bytes = store.queue_load()
-    if queued >= settings.max_queued or queued_bytes + len(data) > settings.max_queued_bytes:
+    max_jobs, max_bytes = settings.queue_bounds(pool)
+    queued, queued_bytes = store.queue_load(pool)
+    over_account = account_tag is not None and store.account_load(account_tag) >= settings.demo_max_queued_per_account
+    if over_account or queued >= max_jobs or queued_bytes + len(data) > max_bytes:
         raise HTTPException(status_code=503, detail="queue is full, retry later", headers={"Retry-After": "60"})
-    ticket = store.create()
+    ticket = store.create(pool, account_tag)
     ticket.drop = drop
     if token is not None:
         store.bind_token(token, ticket.id)
@@ -158,6 +180,46 @@ async def create_capture(
         if ticket.status in TERMINAL:
             response.status_code = 200
     return _created(ticket)
+
+
+@router.get("/access")
+async def check_access(
+    settings: Annotated[Settings, Depends(get_settings)],
+    verifier: Annotated[VaultVerifier, Depends(get_verifier)],
+    limiter: Annotated[WindowLimiter, Depends(get_access_limiter)],
+    authorization: Annotated[str | None, Header()] = None,
+    vault_url: Annotated[str | None, Query()] = None,
+) -> dict:
+    """Whether a capture from the caller's account would be accepted, asked before recording.
+
+    `Authorization: Bearer <drop token>` and `?vault_url=`: the answer is `{"allowed": true|false}` for
+    the account that token belongs to, nothing else (no pool, no worker presence). An account on no list
+    is allowed when `default_pool=demo` (its captures go to the demo pool), refused when `closed`. The
+    shared key is always allowed. Errors mirror `POST /captures`: 401 for a token or vault this server does not accept,
+    422 for a malformed `vault_url`, 503 when the vault cannot answer, and 429 past the rate limit.
+    """
+    presented = _bearer(authorization)
+    if _is_api_key(settings, presented):
+        return {"allowed": True}
+    if not presented:
+        raise HTTPException(status_code=401, detail="invalid or missing credentials")
+    if not vault_url:
+        raise HTTPException(status_code=422, detail="vault_url is required")
+    limiter.take()
+    try:
+        url = await check_vault_url(vault_url, settings)
+    except InvalidDropTarget as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if (urlsplit(url).hostname or "").lower() not in settings.trusted_vault_hosts:
+        raise HTTPException(status_code=401, detail="vault not accepted by this server")
+    target = DropTarget(url=url, token=presented, inbox_public_key=b"", record_id="")
+    try:
+        account = await verifier.drop_token_account(target)
+    except VaultUnreachable:
+        raise HTTPException(status_code=503, detail="vault unreachable, retry later", headers={"Retry-After": "10"})
+    if account is None:
+        raise HTTPException(status_code=401, detail="invalid or missing credentials")
+    return {"allowed": settings.account_pool(account) is not None}
 
 
 def _created(ticket: Ticket) -> TicketCreated:

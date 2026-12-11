@@ -84,7 +84,20 @@ Fill in both keys before the first start:
 
 Instead of an API key you can set `RECOGNITION_TRUSTED_VAULTS`: comma-separated hostnames of vaults whose write-only drop tokens authenticate a capture, so the apps need no key. The instance used by the public apps is `https://recognition.pocketnutrition.org`. At least one of the two is required, or the server refuses to start.
 
+When it checks a drop token, the vault also names the account the token belongs to, and the server only accepts the accounts you list in `RECOGNITION_ALLOWED_ACCOUNTS` (comma-separated account ids). Empty means closed: drop-token captures are refused with 403 `account_not_allowed`, and only the API key gets in. An account on no list can instead be sent to a separate demo pool, claimed only by a second worker with its own key (`RECOGNITION_DEFAULT_POOL=demo`, `RECOGNITION_DEMO_WORKER_KEY`). `GET /access` lets an app ask before recording whether its account would be accepted.
+
 Run a single replica: tickets are held in memory and are lost when the process stops.
+
+## Server messages
+
+`GET /notices` (no credentials) serves a short card about your server and messages for its users, in their language. The apps show them as written. Point `RECOGNITION_NOTICES_DIR` at a directory holding one `notices.<lang>.yaml` per language (`notices.en.yaml` is the fallback); the [`notices/`](notices) folder is a complete example, the content of the official server. The files are checked at startup: a bad one stops the server. Without the setting, the route answers with no messages.
+
+```bash
+(set -a; . ./.env; set +a; RECOGNITION_NOTICES_DIR=notices exec .venv/bin/uvicorn app.main:build --factory --port 8000)
+curl -H 'Accept-Language: fr' localhost:8000/notices
+```
+
+See [Voice and photo recognition](https://pocketnutrition.org/docs/self-hosting/voice-and-photo) for running your own server.
 
 ## Container image
 
@@ -119,6 +132,8 @@ Run the tests in a shell where no `RECOGNITION_*` variable is exported: they rel
 | `POST /captures` | Upload a recording or a photo (multipart field `audio`) with the four vault fields; answers with a ticket and its secret |
 | `GET /captures/{id}` | Read a ticket's status (never a result); `?wait=N&known_status=S` long-polls |
 | `DELETE /captures/{id}` | Delete a ticket |
+| `GET /access` | Whether the account of a drop token (`?vault_url=`) may queue a capture: `{"allowed": true\|false}`; rate limited |
+| `GET /notices` | The server card and the operator's messages, by `Accept-Language`; no credentials |
 | `/worker/*` | With the worker key only: claim a job, download it, report progress, report it delivered or failed |
 
 ## Using with Claude Code

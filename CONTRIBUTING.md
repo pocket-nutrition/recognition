@@ -60,11 +60,15 @@ reason for a choice is not obvious).
 | `tests/test_captures.py` | Phone-facing routes: required vault fields and SSRF protection on `vault_url`, accepted media and size, long polling, sync mode, expiry, deletion |
 | `tests/test_vault_auth.py` | Authentication with drop tokens and ticket secrets, inbox key validation, startup checks on the settings |
 | `tests/test_worker_queue.py` | The queue, leases, retries, queue bounds, the `/worker/*` routes, and the rule that a worker can only report `delivered`, never a result |
+| `tests/test_allow_list.py` | The account allow-list on `POST /captures` and the `GET /access` check, with its rate limit |
+| `tests/test_demo_pool.py` | The demo pool: listed demo accounts, the demo worker key, separate queue bounds |
+| `tests/test_default_pool.py` | Accounts on no list: refused, or sent to the demo pool with a per-account cap |
+| `tests/test_notices.py` | `GET /notices`: file checks at startup, language choice, caching, and the shipped `notices/` files |
 
 ## Test-first expectations
 
 This service decides who may read which ticket and what leaves the process, so small changes can have
-security consequences. For any change to `app/router.py`, `app/store.py`, `app/vault.py` or `app/worker.py`:
+security consequences. For any change to `app/router.py`, `app/access.py`, `app/store.py`, `app/vault.py` or `app/worker.py`:
 
 1. Add or update a test in `tests/` that captures the behavior you are adding or fixing.
 2. Confirm the test fails without your change and passes with it.
