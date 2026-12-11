@@ -1,9 +1,9 @@
 """Who may use this server, and the bounded check that tells a phone before it records.
 
 A drop-token capture is accepted for an account on the allow-list (`allowed_accounts`) or the demo list.
-Any other account never reaches the real worker: with `default_pool=closed` it is refused at
-`POST /captures` with `ACCOUNT_NOT_ALLOWED` and nothing is queued; with `default_pool=demo` it joins the
-demo pool.
+Any other account follows `default_pool`: with `open` (the default) it goes to the real worker as if it
+were on the allow-list; with `closed` it is refused at `POST /captures` with `ACCOUNT_NOT_ALLOWED` and
+nothing is queued; with `demo` it joins the demo pool.
 `GET /access` lets the phone ask the same question first. It answers only for the account the drop token
 belongs to (so it cannot be used to probe other accounts), says nothing about workers, and is rate
 limited because each check asks a vault.

@@ -84,7 +84,13 @@ Fill in both keys before the first start:
 
 Instead of an API key you can set `RECOGNITION_TRUSTED_VAULTS`: comma-separated hostnames of vaults whose write-only drop tokens authenticate a capture, so the apps need no key. The instance used by the public apps is `https://recognition.pocketnutrition.org`. At least one of the two is required, or the server refuses to start.
 
-When it checks a drop token, the vault also names the account the token belongs to, and the server only accepts the accounts you list in `RECOGNITION_ALLOWED_ACCOUNTS` (comma-separated account ids). Empty means closed: drop-token captures are refused with 403 `account_not_allowed`, and only the API key gets in. An account on no list can instead be sent to a separate demo pool, claimed only by a second worker with its own key (`RECOGNITION_DEFAULT_POOL=demo`, `RECOGNITION_DEMO_WORKER_KEY`). `GET /access` lets an app ask before recording whether its account would be accepted.
+When it checks a drop token, the vault also names the account the token belongs to. Accounts you list in `RECOGNITION_ALLOWED_ACCOUNTS` (comma-separated account ids) always go to your worker. What happens to an account on no list is set by `RECOGNITION_DEFAULT_POOL`:
+
+- `open` (the default): it goes to your worker as if it were on the allow-list. Every account of the vaults in `RECOGNITION_TRUSTED_VAULTS` gets in, with no list to maintain.
+- `closed`: its captures are refused with 403 `account_not_allowed`, so only listed accounts and the API key get in.
+- `demo`: it goes to a separate demo pool, claimed only by a second worker with its own key (`RECOGNITION_DEMO_WORKER_KEY`), at most `RECOGNITION_DEMO_MAX_QUEUED_PER_ACCOUNT` jobs per account at once.
+
+`GET /access` lets an app ask before recording whether its account would be accepted.
 
 Run a single replica: tickets are held in memory and are lost when the process stops.
 

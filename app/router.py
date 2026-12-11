@@ -118,9 +118,10 @@ async def create_capture(
 
     A drop-token capture from an account on the allow-list (`allowed_accounts`) goes to the real worker,
     one from the demo list to the demo pool: only the demo worker can claim it, within the demo queue
-    bounds. Any other account never reaches the real worker: with `default_pool=closed` it gets 403
-    `{"code": "account_not_allowed"}` and nothing is queued; with `default_pool=demo` it joins the demo pool,
-    at most `demo_max_queued_per_account` held jobs at once. The answer is the same as for any other capture.
+    bounds. Any other account follows `default_pool`: with `closed` it gets 403
+    `{"code": "account_not_allowed"}` and nothing is queued; with `demo` it joins the demo pool, at most
+    `demo_max_queued_per_account` held jobs at once; with `open` it goes to the real worker like an
+    allow-listed account. The answer is the same as for any other capture.
     """
     drop = await _parse_drop(settings, vault_url, vault_token, vault_record_id, inbox_public_key)
     token: str | None = drop.token
@@ -194,7 +195,7 @@ async def check_access(
 
     `Authorization: Bearer <drop token>` and `?vault_url=`: the answer is `{"allowed": true|false}` for
     the account that token belongs to, nothing else (no pool, no worker presence). An account on no list
-    is allowed when `default_pool=demo` (its captures go to the demo pool), refused when `closed`. The
+    is allowed when `default_pool` is `demo` (demo pool) or `open` (real worker), refused when `closed`. The
     shared key is always allowed. Errors mirror `POST /captures`: 401 for a token or vault this server does not accept,
     422 for a malformed `vault_url`, 503 when the vault cannot answer, and 429 past the rate limit.
     """

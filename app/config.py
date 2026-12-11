@@ -10,9 +10,11 @@ DEMO = "demo"
 
 MIN_WORKER_KEY_LENGTH = 16
 
-# Where a drop-token capture from an account on neither list goes (`default_pool`): refused, or the demo pool.
+# Where a drop-token capture from an account on neither list goes (`default_pool`): the real worker, as if
+# it were on the allow-list (`open`, the default), refused (`closed`), or the demo pool (`demo`).
 DEFAULT_POOL_CLOSED = "closed"
 DEFAULT_POOL_DEMO = "demo"
+DEFAULT_POOL_OPEN = "open"
 
 
 class Settings(BaseSettings):
@@ -38,12 +40,14 @@ class Settings(BaseSettings):
     demo_max_queued: int = 20
     demo_max_queued_bytes: int = 32 * 1024 * 1024
     # Allow-list: comma-separated vault account ids, as `GET /v1/me` names them, whose drop
-    # tokens may queue a capture for the real worker. Demo accounts are always allowed. EMPTY MEANS CLOSED:
-    # only demo accounts and the shared key get in. Configuration only, never code.
+    # tokens may queue a capture for the real worker. Demo accounts are always allowed. Only matters when
+    # `default_pool` is not `open`. Configuration only, never code.
     allowed_accounts: str = ""
-    # An account on neither list never reaches the real worker. `closed` refuses it (403
-    # `account_not_allowed`); `demo` sends its captures to the demo pool instead, and `GET /access` says yes.
-    default_pool: Literal["closed", "demo"] = DEFAULT_POOL_CLOSED
+    # Where an account on neither list goes. `open` (default) sends its captures to the real worker, as if
+    # allow-listed: every account of every trusted vault gets in. `closed` refuses it (403
+    # `account_not_allowed`); `demo` sends its captures to the demo pool. With `open` or `demo`,
+    # `GET /access` says yes.
+    default_pool: Literal["open", "closed", "demo"] = DEFAULT_POOL_OPEN
     # Demo jobs of accounts that joined by default (on no list) are open to the public: each such account may
     # hold at most this many jobs in the demo queue at once (beyond that, 503 like a full queue).
     demo_max_queued_per_account: int = 3
@@ -98,9 +102,9 @@ class Settings(BaseSettings):
     def account_pool(self, account: str) -> str | None:
         """The pool a drop-token capture of this account joins, or None when the account is not allowed.
 
-        Demo accounts are always allowed, allow-listed ones go to the real worker. Any other account never
-        does: with `default_pool=closed` it is refused (an empty allow-list never means "everyone"), with
-        `default_pool=demo` it joins the demo pool. A vault that names no account is always refused.
+        Demo accounts are always allowed, allow-listed ones go to the real worker. Any other account follows
+        `default_pool`: `open` (default) sends it to the real worker, `closed` refuses it, `demo` sends it to
+        the demo pool. A vault that names no account is always refused.
         """
         key = account.lower()
         if not key:
@@ -111,6 +115,8 @@ class Settings(BaseSettings):
             return PUBLIC
         if self.default_pool == DEFAULT_POOL_DEMO:
             return DEMO
+        if self.default_pool == DEFAULT_POOL_OPEN:
+            return PUBLIC
         return None
 
     def queue_bounds(self, pool: str) -> tuple[int, int]:

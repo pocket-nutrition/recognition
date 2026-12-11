@@ -1,5 +1,5 @@
-"""Allow-list: only listed and demo accounts may queue a drop-token capture, and the phone can
-ask before it records with `GET /access`."""
+"""Allow-list: with `default_pool=closed`, only listed and demo accounts may queue a drop-token capture,
+and the phone can ask before it records with `GET /access`."""
 
 import base64
 
@@ -42,6 +42,7 @@ def make_app(vault: AccountsVault | None = None, **overrides):
         "demo_worker_key": DEMO_KEY,
         "demo_accounts": "demo-acc",
         "allowed_accounts": " Owner-Acc , second ",
+        "default_pool": "closed",
         "vault_allow_insecure": True,
         **overrides,
     }
@@ -218,9 +219,15 @@ def test_allowed_accounts_are_a_clean_lowercase_set():
     assert settings.allowed_account_ids == frozenset({"abc", "d"})
 
 
-def test_no_account_is_allowed_by_default():
-    settings = Settings(api_key=None, trusted_vaults="v.example", worker_key=WORKER_KEY)
+def test_closed_allows_no_unlisted_account():
+    settings = Settings(api_key=None, trusted_vaults="v.example", worker_key=WORKER_KEY, default_pool="closed")
     assert settings.account_pool("anyone") is None
+    assert settings.account_pool("") is None
+
+
+def test_by_default_every_named_account_goes_to_the_real_worker():
+    settings = Settings(api_key=None, trusted_vaults="v.example", worker_key=WORKER_KEY)
+    assert settings.account_pool("anyone") == "public"
     assert settings.account_pool("") is None
 
 

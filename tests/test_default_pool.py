@@ -1,6 +1,6 @@
 """Default pool: where a drop-token capture from an account on neither list goes. `closed` refuses it,
-`demo` sends it to the demo pool. Either way it never reaches the real worker, and nothing on the wire
-says which."""
+`demo` sends it to the demo pool, `open` sends it to the real worker as if it were allow-listed. Nothing
+on the wire says which."""
 
 import base64
 
@@ -196,18 +196,18 @@ async def test_the_store_keeps_a_tag_not_the_account_id():
     assert "stranger-account-id" not in repr(kept)
 
 
-# --- default_pool=closed (the default) ----------------------------------------------------------
+# --- default_pool=closed ------------------------------------------------------------------------
 
 
-async def test_closed_is_the_default_and_refuses_an_unlisted_account():
+async def test_closed_refuses_an_unlisted_account():
     app = create_app(
         Settings(
             api_key=None, trusted_vaults="vault.test", worker_key=WORKER_KEY, demo_worker_key=DEMO_KEY,
-            demo_accounts="listed-demo", allowed_accounts="invited", vault_allow_insecure=True,
+            demo_accounts="listed-demo", allowed_accounts="invited", default_pool="closed",
+            vault_allow_insecure=True,
         ),
         vault_transport=httpx.MockTransport(accounts_vault),
     )
-    assert app.state.settings.default_pool == "closed"
     async with app.router.lifespan_context(app):
         async with await open_client(app) as c:
             refused = await capture(c, "stranger", expect=403)
@@ -215,6 +215,64 @@ async def test_closed_is_the_default_and_refuses_an_unlisted_account():
             assert (await access(c, "stranger")).json() == {"allowed": False}
             assert (await c.post("/worker/claim", headers=DEMO_WORKER)).status_code == 204
             assert (await c.post("/worker/claim", headers=WORKER)).status_code == 204
+
+
+# --- default_pool=open (the default) ------------------------------------------------------------
+
+
+def test_open_is_the_default():
+    assert Settings(api_key=LEGACY_KEY, worker_key=WORKER_KEY).default_pool == "open"
+
+
+async def test_open_sends_an_unlisted_account_to_the_real_worker():
+    app = make_app(default_pool="open")
+    async with app.router.lifespan_context(app):
+        async with await open_client(app) as c:
+            ticket = (await capture(c, "stranger")).json()
+            assert (await c.post("/worker/claim", headers=DEMO_WORKER)).status_code == 204
+            job = await c.post("/worker/claim", headers=WORKER)
+            assert job.status_code == 200 and job.json()["ticket_id"] == ticket["id"]
+            lease = job.json()["lease_id"]
+            done = await c.post(f"/worker/leases/{lease}/complete", headers=WORKER, json={"delivery": "delivered"})
+            assert done.status_code == 204
+
+
+async def test_open_says_yes_on_access():
+    app = make_app(default_pool="open")
+    async with app.router.lifespan_context(app):
+        async with await open_client(app) as c:
+            resp = await access(c, "stranger")
+            assert resp.status_code == 200 and resp.json() == {"allowed": True}
+
+
+async def test_open_keeps_the_demo_list_first():
+    app = make_app(default_pool="open")
+    async with app.router.lifespan_context(app):
+        async with await open_client(app) as c:
+            ticket = (await capture(c, "listed-demo")).json()
+            assert (await c.post("/worker/claim", headers=WORKER)).status_code == 204
+            job = await c.post("/worker/claim", headers=DEMO_WORKER)
+            assert job.status_code == 200 and job.json()["ticket_id"] == ticket["id"]
+
+
+async def test_open_applies_no_per_account_cap_only_the_queue_bounds():
+    app = make_app(default_pool="open", demo_max_queued_per_account=1, max_queued=3)
+    async with app.router.lifespan_context(app):
+        async with await open_client(app) as c:
+            for _ in range(3):
+                await capture(c, "stranger")
+            await capture(c, "stranger", expect=503)
+            assert all(t.account_tag is None for t in app.state.store._tickets.values())
+
+
+async def test_a_bare_server_serves_every_account_of_its_trusted_vaults():
+    settings = Settings(api_key=None, trusted_vaults="vault.test", worker_key=WORKER_KEY, vault_allow_insecure=True)
+    app = create_app(settings, vault_transport=httpx.MockTransport(accounts_vault))
+    async with app.router.lifespan_context(app):
+        async with await open_client(app) as c:
+            await capture(c, "anyone")
+            assert (await access(c, "anyone")).json() == {"allowed": True}
+            assert (await c.post("/worker/claim", headers=WORKER)).status_code == 200
 
 
 # --- configuration ------------------------------------------------------------------------------
@@ -227,7 +285,17 @@ def test_default_pool_demo_needs_a_demo_worker_key():
 
 def test_default_pool_rejects_unknown_values():
     with pytest.raises(ValueError):
-        Settings(api_key=LEGACY_KEY, worker_key=WORKER_KEY, default_pool="open")
+        Settings(api_key=LEGACY_KEY, worker_key=WORKER_KEY, default_pool="everyone")
+
+
+def test_default_pool_open_needs_no_demo_worker_key():
+    settings = Settings(api_key=None, trusted_vaults="v.example", worker_key=WORKER_KEY, default_pool="open")
+    assert settings.default_pool == "open" and settings.demo_worker_key is None
+
+
+def test_default_pool_reads_closed_from_the_environment(monkeypatch):
+    monkeypatch.setenv("RECOGNITION_DEFAULT_POOL", "closed")
+    assert Settings(api_key=LEGACY_KEY, worker_key=WORKER_KEY).default_pool == "closed"
 
 
 def test_the_per_account_cap_must_be_positive():
