@@ -6,10 +6,10 @@
 
 server:
   name: Pocket Nutrition
-  operator: The Pocket Nutrition project
   description: >-
     Under development. For now, your photos and recordings are not analysed: sample foods, picked at
-    random, are suggested instead. The service will improve very soon.
+    random, are suggested instead. The service will improve very soon. Your photos and recordings are
+    neither kept nor used to train a model.
   privacy_url: https://pocketnutrition.org/privacy
 
 notices:

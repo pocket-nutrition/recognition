@@ -6,11 +6,11 @@
 
 server:
   name: Pocket Nutrition
-  operator: Le projet Pocket Nutrition
   description: >-
     Service en cours de développement. Pour l'instant, vos photos et enregistrements ne sont pas
     analysés : des aliments d'exemple, choisis au hasard, vous sont proposés. Le service sera amélioré
-    très prochainement.
+    très prochainement. Vos photos et enregistrements ne sont ni conservés ni utilisés pour
+    entraîner un modèle.
   privacy_url: https://pocketnutrition.org/privacy
 
 notices:

@@ -242,8 +242,8 @@ def test_the_shipped_files_are_valid_and_say_what_the_owner_agreed():
     fr = json.loads(notices.pick("fr")[1].body)
     en = json.loads(notices.pick("en")[1].body)
     assert fr["server"]["name"] == en["server"]["name"] == "Pocket Nutrition"
-    assert fr["server"]["operator"] == "Le projet Pocket Nutrition"
-    assert en["server"]["operator"] == "The Pocket Nutrition project"
+    # The official card names no operator: "Pocket Nutrition" already says who runs it.
+    assert "operator" not in fr["server"] and "operator" not in en["server"]
     assert fr["server"]["privacy_url"] == en["server"]["privacy_url"] == "https://pocketnutrition.org/privacy"
     for doc in (fr, en):
         assert [n["id"] for n in doc["notices"]] == [1]
