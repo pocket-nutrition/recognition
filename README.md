@@ -15,7 +15,7 @@ The mobile apps ([iOS](https://github.com/pocket-nutrition/ios), [Android](https
 
 Tickets live in memory only and expire after 48 hours by default. A restart drops all of them, and the apps treat a 404 as "gone". Until a worker connects, uploads simply stay `queued`.
 
-[`CLAUDE.md`](CLAUDE.md) has the full contract (routes, authentication, statuses, invariants).
+[`AGENTS.md`](AGENTS.md) has the full contract (routes, authentication, statuses, invariants).
 
 ## Prerequisites
 
@@ -142,13 +142,9 @@ Run the tests in a shell where no `RECOGNITION_*` variable is exported: they rel
 | `GET /notices` | The server card and the operator's messages, by `Accept-Language`; no credentials |
 | `/worker/*` | With the worker key only: claim a job, download it, report progress, report it delivered or failed |
 
-## Using with Claude Code
+## Using a coding agent
 
-This project includes a [CLAUDE.md](CLAUDE.md) that gives Claude Code full context on the contract, authentication, worker routes and invariants of the service.
-
-```bash
-claude    # Start Claude Code — reads CLAUDE.md automatically
-```
+This project includes an [AGENTS.md](AGENTS.md) that gives coding agents full context on the contract, authentication, worker routes and invariants of the service.
 
 ## Contributing
 

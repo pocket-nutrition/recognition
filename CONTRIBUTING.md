@@ -37,7 +37,7 @@ worker by hand: upload a file to `POST /captures` with the four vault fields (`v
 `curl -X POST -H 'Authorization: Bearer dev-worker-key-0123456789' 'localhost:8000/worker/claim?wait=5'`
 hands you the job, and `POST /worker/leases/<lease>/complete` with `{"delivery": "delivered"}` marks it done.
 Without a worker, tickets stay `queued`: the server has no way to produce a result itself. The "Worker routes"
-section of [CLAUDE.md](CLAUDE.md) lists the rest of the calls.
+section of [AGENTS.md](AGENTS.md) lists the rest of the calls.
 
 The server does not read `.env` by itself. To use it, load it in a subshell so the variables do not leak
 into your terminal: `(set -a; . ./.env; set +a; exec uvicorn app.main:build --factory --port 8000)`.
@@ -78,7 +78,7 @@ Pull requests that change behavior without an accompanying test will be asked to
 
 ## Invariants
 
-Read the "Invariants" section of [CLAUDE.md](CLAUDE.md) before touching the store, the vault code or the
+Read the "Invariants" section of [AGENTS.md](AGENTS.md) before touching the store, the vault code or the
 routes. In short:
 
 - Tickets and recordings live in memory only, in a single replica. Nothing is written to disk or to a database.
@@ -119,10 +119,6 @@ meal recordings or photos.
   number or edit a changelog; release notes are generated from the merged pull requests.
 - A release publishes the container image `ghcr.io/pocket-nutrition/recognition`.
 
-## Using Claude Code
+## Using a coding agent
 
-This repository includes a [CLAUDE.md](CLAUDE.md) with the architecture, the contract and the invariants.
-
-```bash
-claude    # Start Claude Code in the repository root: it reads CLAUDE.md automatically
-```
+This repository includes an [AGENTS.md](AGENTS.md) with the architecture, the contract and the invariants.

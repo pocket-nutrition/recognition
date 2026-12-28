@@ -22,7 +22,7 @@ Any alternative solutions or features you've considered.
 
 ## Scope check
 
-This service is a small queue and ticket store. The "Invariants" section of `CLAUDE.md` applies.
+This service is a small queue and ticket store. The "Invariants" section of `AGENTS.md` applies.
 
 - [ ] This does not require the service to transcribe or analyse recordings or photos itself: that
       work belongs to the worker.

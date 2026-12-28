@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 **Port:** 8000 | **Stack:** Python 3.15, FastAPI, pydantic-settings, httpx, PyNaCl | **Image:** `ghcr.io/pocket-nutrition/recognition`
 
